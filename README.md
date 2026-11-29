@@ -69,7 +69,9 @@ when the policy is run with a larger communication range than it was trained wit
   every range. Still 0.14 above V0 at 256 m.
 - V6 = V5's maps + V4's edge layer (3 seeds, mixed ranges) does not add the two gains: it trains and
   behaves like V5 (early overfitting, flat 1.87-1.91 beyond 256 m, equal to V5 within 0.03, 0.06-0.09
-  behind V4 mixed at long range); V4 mixed remains the only model that improves with the range.
+  behind V4 mixed at long range); V4 mixed remains the only model that is competitive at 256 m
+  and still improves with the range (LPAC trained on mixed ranges, at 512 m or at 1024 m also
+  improve, but from 2.15-2.66 at 256 m).
 - In heterogeneous 128/1024 m teams, V4 mixed (3 seeds) is the first model whose cost falls
   monotonically with the fraction of far-hearing robots (2.21 to 1.76, −0.45 ± 0.08, every seed),
   beating V0R everywhere and matching both the mixture of specialists and the fixed-scale map on the

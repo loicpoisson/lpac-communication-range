@@ -47,11 +47,11 @@
 <header class="hero">
   <p class="eyebrow">Stanford CS224W · Machine Learning with Graphs · Project</p>
   <h1>Where should a robot swarm see its neighbors?</h1>
-  <p class="lede">LPAC is a graph neural network that steers 32 robots so they cover the important parts of a 1&nbsp;km field. Its authors report that it gets <em>worse</em> when the robots can talk farther. We traced the failure to one input, fixed it without retraining, and built the first trained variant whose coverage improves with communication range.</p>
+  <p class="lede">LPAC is a graph neural network that steers 32 robots so they cover the important parts of a 1&nbsp;km field. Its authors report that it gets <em>worse</em> when the robots can talk farther. We traced the failure to one input, fixed it without retraining, and built a trained variant that is competitive at short range and still improves as the communication range grows.</p>
   <p class="byline"><b>Loïc Poisson</b>, <b>Harold Gardon</b>, <b>Claire Fitussi</b> · Stanford University</p>
   <div class="facts">
     <div><b class="num">5.22 → 1.71</b><span>cost of the published model at 1024&nbsp;m, before and after redrawing one input (11 envs)</span></div>
-    <div><b class="num">−0.055</b><span>V4: cost change from 256&nbsp;m to 1024&nbsp;m, the only model that improves (SE 0.016, 40 envs)</span></div>
+    <div><b class="num">−0.062</b><span>V4: cost change from 256&nbsp;m to 1024&nbsp;m, the only architecture competitive at 256&nbsp;m that improves beyond it (SE 0.014, 40 envs)</span></div>
     <div><b class="num" id="fact-evals">≈14,000</b><span>closed-loop episodes evaluated, 600 steps each</span></div>
     <div><b class="num">40+</b><span>models trained on FarmShare L40S GPUs, 7 architectures</span></div>
   </div>
@@ -264,7 +264,7 @@ h_i  = x_i + ReLU( g( max_{j ∈ N(i) ∪ {i}} f([x_j, e_ij]) ) )</div>
     </div>
     <div class="verdict">
       <p class="eyebrow">Finding 4</p>
-      <p><strong>The first model that benefits from range.</strong> Trained on mixed ranges, V4 is the only model whose cost <em>decreases</em> from 256 to 1024&nbsp;m: −0.062 (SE 0.014, 30 of 40 environments) on the new set, −0.11 (SE 0.02, 10 of 11) on the released set, negative for each of six seeds.</p>
+      <p><strong>Competitive at short range, and better at long range.</strong> Trained on mixed ranges, V4 is the only architecture that is competitive at 256&nbsp;m (1.87) and whose cost still <em>decreases</em> from 256 to 1024&nbsp;m: −0.062 (SE 0.014, 30 of 40 environments) on the new set, −0.11 (SE 0.02, 10 of 11) on the released set, negative for each of six seeds. Other models also improve with range, but from a poor start: LPAC trained on mixed ranges goes from 2.15 to 2.00, LPAC trained at 512&nbsp;m from 2.34 to 1.92 and at 1024&nbsp;m from 2.66 to 1.86 on the new set. They are long-range specialists, weak at short range.</p>
     </div>
   </div>
   <p>Against the strongest map-based baseline: LPAC retrained at 256&nbsp;m (three seeds) reads 1.87 at its own range and 2.37 at 1024&nbsp;m on the new environments. V4 mixed (six seeds) is level with it at 256&nbsp;m, +0.003 (SE 0.028), and 0.56 better at 1024&nbsp;m (SE 0.05, 38 of 40); on the released set it is 0.10 behind at 256&nbsp;m (SE 0.05). What V4 does not do is reach the published model at its best range: 0.17 behind at 256&nbsp;m (SE 0.05). Trained on 128 and 1024&nbsp;m only, half and half, V4 behaves exactly like V4 mixed (within 0.02 at every range on the new set, one seed): the two extremes are enough. V5 (three fixed-scale map pairs) and A are flat: they tolerate a longer range without using it. V6 combines V5 and V4 and behaves exactly like V5 (within 0.03 at every range), because the map pathway reaches its validation minimum at epoch 4–6 and stops training before the edge layer contributes.</p>

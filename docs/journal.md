@@ -1876,3 +1876,13 @@ evaluations. With three seeds, V4T − V4 mixed under transmission is +0.005 / +
 f = 1/4, 1/2, 3/4 (SE 0.04, 4-5 of 11), and in homogeneous teams +0.04 at 128 m and +0.07 to +0.12
 from 256 m (SE 0.03-0.05, 1-3 of 11). Conclusion E unchanged: training on transmission teams
 does not help, and costs about 0.1 in homogeneous teams.
+
+**Correction of the "only model that improves" claim (28 November).** The site, README and Medium
+draft said V4 mixed is the only model whose cost decreases from 256 to 1024 m. Recomputed from the
+bundle (40 new environments, mean over runs, 1024 m − 256 m): V4 mixed −0.06 (1.87 → 1.81), V4 half
+−0.06 (1.86 → 1.81), but also LPAC trained on mixed ranges with the as-is map −0.15 (2.15 → 2.00,
+3 seeds), LPAC trained at 512 m −0.42 (2.34 → 1.92) and at 1024 m −0.79 (2.66 → 1.86), and V0R
+−0.27 (2.17 → 1.91). Those start 0.3 to 0.8 above V4 at 256 m. The claim is restated as: V4 is the
+only architecture that is competitive at 256 m (≤ 1.9) and still improves beyond it. Site
+(lede, fact box, finding 4, whose stale −0.055 / SE 0.016 is updated to the six-seed −0.062 /
+SE 0.014), README and draft corrected.
