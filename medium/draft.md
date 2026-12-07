@@ -2,7 +2,7 @@
 
 *A published GNN controller gets 3.6 times worse when its robots can talk farther. We traced the failure to a single input image, fixed it without retraining, and built a model that gets better, not worse, when the radios improve.*
 
-By Loïc Poisson, Harold Gardon and Claire Fitussi, as part of Stanford CS224W (Machine Learning with Graphs), Autumn 2026.
+By Loïc Poisson, Harold Gardon, Claire Fitussi as part of the Stanford CS224W course project.
 
 <!-- FIGURE 0: figures/fig0_hook.gif
 Caption: The same 32 robots and the same trained network in the same environment, with a communication range of 1024 m. Left: the controller as published. Right: one input image redrawn at a fixed scale, with no retraining. The number is the coverage cost divided by an all-knowing optimum (lower is better). -->
