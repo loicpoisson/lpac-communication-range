@@ -17,7 +17,7 @@ We took a state-of-the-art graph neural network controller for robot swarms, LPA
 
 This post is the story of finding out why. The short answer is that the graph was never the problem. The neighbourhood enters the model twice, once as the edges of the GNN and once as a small picture of where the neighbours are, and it is the picture that breaks. Along the way we found a free fix, a model that improves from 256 to 512 m and holds its level beyond, a result about how links should be defined when robots have different radios, and a diagnosis of why a GATv2 variant would not train.
 
-All code runs in the accompanying Colab, and every number below is in an interactive report: [loicpoisson.github.io/lpac-range-transfer](https://loicpoisson.github.io/lpac-range-transfer/).
+All code is on [GitHub](https://github.com/loicpoisson/lpac-communication-range), the main experiments run in the accompanying [Colab](https://colab.research.google.com/github/loicpoisson/lpac-communication-range/blob/main/medium/lpac_range_colab.ipynb), and every number below is in an interactive report: [loicpoisson.github.io/lpac-range-transfer](https://loicpoisson.github.io/lpac-range-transfer/).
 
 ## The problem: coverage control as a graph problem
 
@@ -258,7 +258,9 @@ This is a course project, and its scope shows:
 
 The Colab notebook reproduces the anomaly, the factorial experiment and the fixed-map fix on the released environments, from a fresh runtime on the free CPU tier, in about 35 minutes in quick mode, plus 15 for the V4 part:
 
-<!-- COLAB BADGE + link -->
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/loicpoisson/lpac-communication-range/blob/main/medium/lpac_range_colab.ipynb)
+
+The code of the whole study is open source (GPL-3.0): [github.com/loicpoisson/lpac-communication-range](https://github.com/loicpoisson/lpac-communication-range).
 
 The full study, with interactive versions of every figure, episode replays, all variants, and the record of what we got wrong along the way, is at [loicpoisson.github.io/lpac-range-transfer](https://loicpoisson.github.io/lpac-range-transfer/).
 

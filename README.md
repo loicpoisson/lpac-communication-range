@@ -7,7 +7,26 @@ swarms: each robot runs a CNN on its local maps, a GNN (5 × `TAGConv`, K = 3) o
 communication graph, and an MLP that outputs a velocity. This project studies what happens
 when the policy is run with a larger communication range than it was trained with.
 
-**Status (14 October 2026)**
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/loicpoisson/lpac-communication-range/blob/main/medium/lpac_range_colab.ipynb)
+
+**Results in one page:** the interactive report at
+[loicpoisson.github.io/lpac-range-transfer](https://loicpoisson.github.io/lpac-range-transfer/)
+(every figure, episode replays, all variants). **Try it:** the Colab notebook above reproduces the
+anomaly, the factorial diagnosis, the fixed-map fix and the V4 variant on a free CPU runtime
+(about 50 minutes in quick mode). The V4 checkpoint it downloads is on the `models` branch of
+[lpac-range-transfer](https://github.com/loicpoisson/lpac-range-transfer/tree/models).
+
+**Where to look.** `docs/journal.md` is the dated record of every experiment, including the
+claims we later withdrew; `results_final/analysis.txt` holds the final paired comparisons;
+`lpac_study/` is the code; `medium/` holds the blog post draft, its figures and the generator of
+the Colab notebook. The section below is the running log of findings, oldest first.
+
+**License.** GPL-3.0 (see `LICENSE`), the license of the CoverageControl library this project
+builds on.
+
+---
+
+**Findings log (started 14 October 2026)**
 
 - The published LPAC-K3 checkpoint, trained at 128 m, is the best controller at 128 and
   256 m, then its cost triples by 1024 m and it becomes worse than the non-learned CVT

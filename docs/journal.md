@@ -1886,3 +1886,9 @@ bundle (40 new environments, mean over runs, 1024 m − 256 m): V4 mixed −0.06
 only architecture that is competitive at 256 m (≤ 1.9) and still improves beyond it. Site
 (lede, fact box, finding 4, whose stale −0.055 / SE 0.016 is updated to the six-seed −0.062 /
 SE 0.014), README and draft corrected.
+
+**Repository made public (7 December).** GPL-3.0 `LICENSE` added (the license of CoverageControl,
+copied byte for byte from its v1.3.1 source), a landing section at the top of the README, and
+"Open in Colab" links pointing to `medium/lpac_range_colab.ipynb` on `main` in the README, the
+Medium draft and the site header. Audit before publication: no credentials in any commit, no
+file above 5 MB in the history; author e-mails and FarmShare paths are visible, accepted by Loïc.

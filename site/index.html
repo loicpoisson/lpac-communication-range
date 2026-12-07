@@ -49,6 +49,7 @@
   <h1>Where should a robot swarm see its neighbors?</h1>
   <p class="lede">LPAC is a graph neural network that steers 32 robots so they cover the important parts of a 1&nbsp;km field. Its authors report that it gets <em>worse</em> when the robots can talk farther. We traced the failure to one input, fixed it without retraining, and built a trained variant that is competitive at short range and still improves as the communication range grows.</p>
   <p class="byline"><b>Loïc Poisson</b>, <b>Harold Gardon</b>, <b>Claire Fitussi</b> · Stanford University</p>
+  <p class="byline"><a href="https://github.com/loicpoisson/lpac-communication-range" target="_blank" rel="noopener">Code on GitHub</a> · <a href="https://colab.research.google.com/github/loicpoisson/lpac-communication-range/blob/main/medium/lpac_range_colab.ipynb" target="_blank" rel="noopener">Run it in Colab</a></p>
   <div class="facts">
     <div><b class="num">5.22 → 1.71</b><span>cost of the published model at 1024&nbsp;m, before and after redrawing one input (11 envs)</span></div>
     <div><b class="num">−0.062</b><span>V4: cost change from 256&nbsp;m to 1024&nbsp;m, the only architecture competitive at 256&nbsp;m that improves beyond it (SE 0.014, 40 envs)</span></div>
