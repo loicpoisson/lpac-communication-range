@@ -5,7 +5,8 @@
 The notebook embeds the ``lpac_study`` modules it needs as ``%%writefile`` cells, so it runs top
 to bottom on a fresh Colab runtime with no other file. Re-run this script after editing the
 package. Quick mode (default): 2 environments, full 600-step episodes, on the
-free CPU runtime (about 50 minutes: 35 for parts 1-3, 15 for part 4); full mode: the 11 released environments, several hours.
+free CPU runtime (about 40 minutes: 15 for parts 1-3, 10 for part 4, 10 for the small training run of
+part 5, plus the install); full mode: the 11 released environments, several hours.
 """
 from __future__ import annotations
 
@@ -34,7 +35,7 @@ Companion notebook of the Medium post *When More Communication Hurts: Debugging 
 Network for Robot Swarms* (Stanford CS224W, Autumn 2026). Full study and interactive figures:
 [{SITE}]({SITE}).
 
-**What it does, with no training at all:**
+**What it does:**
 
 1. Runs the published LPAC checkpoint [Agarwal et al., IEEE T-RO 2025] at 256, 512 and 1024 m and
    shows that its coverage cost explodes as the communication range grows.
@@ -43,9 +44,14 @@ Network for Robot Swarms* (Stanford CS224W, Autumn 2026). Full study and interac
 3. Applies the fix: draw the neighbour map at a fixed 256 m scale. The cost comes back to the
    model's own optimum.
 4. Runs V4, our map-less variant with bounded edge features (its checkpoint is downloaded, 7.6 MB).
+5. Trains a small V4 from scratch with the whole pipeline (imitation data from the clairvoyant
+   controller, model, training loop, evaluation in the simulator), scaled down to a free CPU.
+
+Parts 1-4 need no training: they use the published checkpoint and our trained V4 checkpoint.
 
 **Runtime.** `QUICK = True` (default) uses 2 environments with full 600-step episodes and runs them
-in parallel on Colab's 2 CPUs: about 35 minutes for parts 1-3 and 15 more for part 4.
+in parallel on Colab's 2 CPUs: about 40 minutes in total, measured on a fresh runtime (15 minutes
+for parts 1-3, 10 for part 4, 10 for part 5, whose size is set at the top of part 5).
 `QUICK = False` uses the 11 released environments: several hours. No GPU needed. Every cost is the coverage cost divided by that of a
 clairvoyant controller that knows the whole field, averaged over the episode: lower is better,
 1.0 is perfect.
@@ -253,24 +259,217 @@ else:
     display(pd.DataFrame({"LPAC as published": mean_asis, "fixed 256 m map": fixed, "V4 (mixed ranges)": v4}).round(2))
 """
 
+PART5_MD = """
+## 5. The training pipeline, scaled down
+
+Parts 1-4 load trained weights. This part shows where V4's weights come from, with the same
+pipeline as the study but small enough for a free CPU. The resulting model is far from the
+checkpoint of part 4: the point is to show every step, not to reproduce the score. In our test
+run it scored about 3.1 at 256 m, worse than the published model (1.5), but 2.6 at 1024 m, where
+the published model reaches 4.4: even this small V4, trained on mixed ranges, does not blow up at
+long range.
+
+1. **Data, by imitation.** The clairvoyant CVT, which knows the whole importance field, drives the
+   robots in freshly generated random environments. Every few steps we record what each robot
+   observes, as the PyG `Data` object the library builds (local maps for the CNN, positions, radius
+   graph over the robots), and the velocity the clairvoyant controller commands: the label.
+   Each episode runs at one communication range drawn from 128, 256, 512 and 1024 m: this is the
+   mixed-range recipe that makes V4 work at every range.
+2. **Model.** V4 from `lpac_study.variants`: CNN, the bounded-edge `MessagePassing` layer, five
+   `TAGConv` layers, MLP.
+3. **Training.** Mean squared error between predicted and expert velocities (both normalized),
+   Adam with the authors' learning rate and weight decay. PyG's `DataLoader` batches several
+   robot teams into one disconnected graph.
+4. **Evaluation.** The trained weights go through the same evaluation script as parts 1 and 4.
+
+**Full recipe used for the post.** 100,000 samples generated at 128 m with the authors'
+`data_generation.py` (CoverageControl v1.3.1), redrawn at 128/256/512/1024 m by
+`training/redraw_ranges.py` (here each episode simply runs at its own range), then 25 epochs of
+`training/train_launch.py --variant V4` with batch size 100, about 2.5 hours on one L40S GPU.
+Both scripts are in the project repository.
+"""
+
+PART5_DATA = """
+# 5a. Imitation data: the clairvoyant CVT drives the robots; we record (observation graph, expert velocity).
+import random
+import numpy as np
+import torch
+import coverage_control as cc
+from coverage_control import CoverageEnvUtils, CoverageSystem
+from coverage_control.algorithms import ClairvoyantCVT
+from lpac_study.paths import resolve_data_dir
+
+TRAIN_RANGES = [128.0, 256.0, 512.0, 1024.0]  # the mixed-range recipe of V4
+EPISODES_PER_RANGE = 2      # at least 2: the last episode of each range is kept for validation
+EPISODE_STEPS = 200         # simulator steps per training episode
+SAMPLE_EVERY = 4            # keep one sample every 4 steps (the authors use 5)
+paths = resolve_data_dir(str(DATA_DIR))
+random.seed(0); np.random.seed(0); torch.manual_seed(0)
+
+def to_tensor(points):
+    \"\"\"Convert a PointVector (one 2D point per robot) to a float32 tensor of shape (num_robots, 2).\"\"\"
+    return torch.tensor([[p[0], p[1]] for p in points], dtype=torch.float32)
+
+def expert_episode(comm_range):
+    \"\"\"Run the clairvoyant CVT in a new random environment and return the recorded PyG graphs.
+
+    Each sample is the library's own observation graph (what LPAC reads at test time), with the
+    expert velocities stored as ``data.y``. V4 reads no neighbour map, hence ``use_comm_map=False``.
+    \"\"\"
+    params = cc.Parameters(str(paths.env_params))
+    params.pCommunicationRange = comm_range   # must be set before the environment is built
+    env = CoverageSystem(params)              # random importance field and start positions
+    expert = ClairvoyantCVT(params, env)
+    samples = []
+    for step in range(EPISODE_STEPS):
+        expert.ComputeActions()
+        actions = expert.GetActions()
+        if step % SAMPLE_EVERY == 0:
+            data = CoverageEnvUtils.get_torch_geometric_data(env, params, True, False, 32)
+            data.y = to_tensor(actions)
+            samples.append(data)
+        if env.StepActions(actions):
+            raise RuntimeError("Simulator reported an error while stepping")
+        if expert.IsConverged():
+            break
+    return samples
+
+t0 = time.time()
+episodes = []
+for comm_range in TRAIN_RANGES:
+    for _ in range(EPISODES_PER_RANGE):
+        episodes.append(expert_episode(comm_range))
+        print(f"range {comm_range:.0f} m: {len(episodes[-1])} samples ({time.time() - t0:.0f} s)")
+
+# Split by episode, so that no validation environment is ever seen in training.
+is_val = lambda i: i % EPISODES_PER_RANGE == EPISODES_PER_RANGE - 1
+train_set = [d for i, ep in enumerate(episodes) if not is_val(i) for d in ep]
+val_set = [d for i, ep in enumerate(episodes) if is_val(i) for d in ep]
+print(f"{len(train_set)} training graphs, {len(val_set)} validation graphs. One graph:", train_set[0])
+"""
+
+PART5_TRAIN = """
+# 5b. Model and training loop: V4, MSE on normalized velocities, Adam with the authors' hyperparameters.
+import matplotlib.pyplot as plt
+from torch_geometric.loader import DataLoader
+from coverage_control import IOUtils
+from lpac_study.variants import build_model, parameter_count
+
+TRAIN_EPOCHS = 10           # full recipe: 25 epochs on 100,000 samples
+config = IOUtils.load_toml(str(paths.learning_params))  # the authors' learning parameters
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+model = build_model("V4", config).to(device)
+print("V4 parameters:", parameter_count(model))
+
+# Velocities are normalized per axis; mean and std are saved with the weights to undo it at test time.
+targets = torch.cat([d.y for d in train_set])
+model.actions_mean = targets.mean(dim=0).to(device)
+model.actions_std = targets.std(dim=0).to(device)
+optimizer = torch.optim.Adam(model.parameters(), lr=config["LPACTraining"]["LearningRate"],
+                             weight_decay=config["LPACTraining"]["WeightDecay"])
+loss_fn = torch.nn.MSELoss()
+train_loader = DataLoader(train_set, batch_size=16, shuffle=True)  # 16 teams = one graph of 512 robots
+val_loader = DataLoader(val_set, batch_size=16)
+
+def run_epoch(loader, train):
+    \"\"\"One pass over ``loader``; returns the mean MSE per graph, and updates the weights if ``train``.\"\"\"
+    model.train(train)
+    total, count = 0.0, 0
+    for batch in loader:
+        batch = batch.to(device)
+        with torch.set_grad_enabled(train):
+            target = (batch.y - model.actions_mean) / model.actions_std
+            loss = loss_fn(model(batch), target)
+        if train:
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+        total += loss.item() * batch.num_graphs
+        count += batch.num_graphs
+    return total / count
+
+history = {"train": [], "val": []}
+for epoch in range(1, TRAIN_EPOCHS + 1):
+    t0 = time.time()
+    history["train"].append(run_epoch(train_loader, train=True))
+    history["val"].append(run_epoch(val_loader, train=False))
+    print(f"epoch {epoch}: train {history['train'][-1]:.3f}  val {history['val'][-1]:.3f}  ({time.time() - t0:.0f} s)")
+
+SMALL_CKPT = OUT / "v4_small_state_dict.pt"
+torch.save(model.state_dict(), SMALL_CKPT)
+plt.figure(figsize=(5, 3.5))
+plt.plot(range(1, TRAIN_EPOCHS + 1), history["train"], "o-", label="train")
+plt.plot(range(1, TRAIN_EPOCHS + 1), history["val"], "o-", label="validation")
+plt.xlabel("epoch"); plt.ylabel("MSE (normalized velocities)"); plt.title("Training a small V4")
+plt.legend(); plt.grid(alpha=0.3); plt.tight_layout(); plt.show()
+"""
+
+PART5_EVAL = """
+# 5c. The small model in the simulator: released environment 0, at 256 m and 1024 m.
+SMALL = OUT / "v4_small"
+(SMALL / "env_0").mkdir(parents=True, exist_ok=True)
+part = pd.read_csv(SWEEP / "env_0" / "results.csv")  # reuse the clairvoyant rows of part 1
+part[part.controller == "ClairvoyantCVT"].to_csv(SMALL / "env_0" / "results.csv", index=False)
+run_parallel(lambda env: [sys.executable, "-m", "lpac_study.sweep", "--out-dir", str(SMALL / f"env_{env}"),
+                          "--ranges", "256", "1024", "--controllers", "lpac", "ClairvoyantCVT",
+                          "--no-constant-degree", "--no-rank", "--model", str(SMALL_CKPT), "--variant", "V4",
+                          *env_args(env)], [0], "v4_small")
+
+def lpac_costs(csv_path):
+    \"\"\"Cost ratio per range of the learned controller in one environment's results file.\"\"\"
+    rows = pd.read_csv(csv_path)
+    return rows[rows.controller == "lpac"].set_index("comm_range").ratio_mean
+
+columns = {"LPAC as published": published.loc[0]}
+if (OUT / "v4" / "env_0" / "results.csv").is_file():  # part 4 was run
+    columns["V4, full recipe"] = lpac_costs(OUT / "v4" / "env_0" / "results.csv")
+columns["V4, this small run"] = lpac_costs(SMALL / "env_0" / "results.csv")
+display(pd.DataFrame(columns).loc[[256.0, 1024.0]].round(2))
+"""
+
 OUTRO = f"""
 ## What next
 
 * The post explains each result and its limits; the 40-environment numbers there are more precise
   than the 2 environments of quick mode.
 * The project site has every number of the study, interactive: [{SITE}]({SITE}).
-* The last cell zips `{{OUT}}` for download.
+* The last cell asks whether to keep the results (CSV files, logs, figure, checkpoints), as a
+  download or in a folder of your Google Drive. Nothing is saved unless you answer.
 """
 
 ZIP = """
+# Save the results? Asked at the very end, so that "Run all" never downloads anything unasked.
 import shutil
-zip_path = shutil.make_archive(str(OUT.parent / "lpac_range_results"), "zip", root_dir=OUT)  # outside OUT
-print("archive:", zip_path)
-try:
-    from google.colab import files
-    files.download(zip_path)
-except Exception as error:  # not on Colab
-    print("download it manually:", error)
+
+def ask(question, default):
+    \"\"\"Read an answer from the user; keep the default when the notebook runs non-interactively.\"\"\"
+    try:
+        answer = input(question).strip()
+    except Exception:  # no input box, e.g. when run by nbconvert
+        answer = ""
+    return answer or default
+
+choice = ask("Save the results? [n]o / [d]ownload / [g]oogle Drive (default: no): ", "n").lower()[:1]
+if choice in ("d", "g"):
+    zip_path = shutil.make_archive(str(OUT.parent / "lpac_range_results"), "zip", root_dir=OUT)  # outside OUT
+    print("archive:", zip_path)
+    try:
+        if choice == "d":
+            # The browser picks the folder (usually Downloads). To choose it each time, turn on
+            # "Ask where to save each file" in the browser's download settings.
+            from google.colab import files
+            files.download(zip_path)
+        else:
+            from google.colab import drive
+            drive.mount("/content/drive")  # Google asks for your permission here
+            folder = Path("/content/drive/MyDrive") / ask("Folder in your Drive (default: lpac_range_results): ",
+                                                          "lpac_range_results")
+            folder.mkdir(parents=True, exist_ok=True)
+            print("saved to", shutil.copy(zip_path, folder))
+    except ImportError:  # not on Colab
+        print("Not running on Colab: the archive is at", zip_path)
+else:
+    print("Nothing saved. The results stay in", OUT, "until the runtime is deleted.")
 """
 
 
@@ -285,7 +484,8 @@ def package_cells() -> list[dict]:
 def build() -> dict:
     cells = [md(INTRO), code(INSTALL), code(SETTINGS), code(DOWNLOAD), md(PACKAGE_MD), *package_cells(),
              code(HELPERS), code(CHECK), md(PART1_MD), code(PART1), md(PART2_MD), code(PART2), md(PART3_MD),
-             code(PART3), md(PART4_MD), code(PART4), md(OUTRO), code(ZIP)]
+             code(PART3), md(PART4_MD), code(PART4), md(PART5_MD), code(PART5_DATA), code(PART5_TRAIN),
+             code(PART5_EVAL), md(OUTRO), code(ZIP)]
     return {"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
                                          "language_info": {"name": "python"}, "colab": {"provenance": []}},
             "nbformat": 4, "nbformat_minor": 5}

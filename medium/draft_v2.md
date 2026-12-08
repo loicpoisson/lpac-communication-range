@@ -204,7 +204,7 @@ With V4, every robot that hears farther helps the team: the cost goes down each 
 
 ## Try it yourself
 
-The Colab notebook runs on the free CPU tier, from a fresh runtime: it reproduces the anomaly, the factorial experiment and Fix 1, runs our trained V4, and walks through the full training pipeline (imitation data, model, training loop, evaluation) on a small scale. Quick mode takes a little over an hour.
+The Colab notebook runs on the free CPU tier, from a fresh runtime: it reproduces the anomaly, the factorial experiment and Fix 1, runs our trained V4, and walks through the full training pipeline (imitation data, model, training loop, evaluation) on a small scale. Quick mode takes about 40 minutes.
 
 <!-- COLAB BADGE + link -->
 
