@@ -206,7 +206,7 @@ With V4, every robot that hears farther helps the team: the cost goes down each 
 
 The Colab notebook runs on the free CPU tier, from a fresh runtime: it reproduces the anomaly, the factorial experiment and Fix 1, runs our trained V4, and walks through the full training pipeline (imitation data, model, training loop, evaluation) on a small scale. Quick mode takes about 40 minutes.
 
-<!-- COLAB BADGE + link -->
+**[Open the notebook in Google Colab](https://colab.research.google.com/github/loicpoisson/lpac-communication-range/blob/main/medium/lpac_range_colab.ipynb)**
 
 The full study, with interactive figures, episode replays and every variant we tried, is at [loicpoisson.github.io/lpac-range-transfer](https://loicpoisson.github.io/lpac-range-transfer/).
 
