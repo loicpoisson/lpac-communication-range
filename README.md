@@ -13,7 +13,7 @@ when the policy is run with a larger communication range than it was trained wit
 [loicpoisson.github.io/lpac-range-transfer](https://loicpoisson.github.io/lpac-range-transfer/)
 (every figure, episode replays, all variants). **Try it:** the Colab notebook above reproduces the
 anomaly, the factorial diagnosis, the fixed-map fix and the V4 variant on a free CPU runtime
-(about 50 minutes in quick mode). The V4 checkpoint it downloads is on the `models` branch of
+(about 40 minutes in quick mode). The V4 checkpoint it downloads is on the `models` branch of
 [lpac-range-transfer](https://github.com/loicpoisson/lpac-range-transfer/tree/models).
 
 **Where to look.** `docs/journal.md` is the dated record of every experiment, including the

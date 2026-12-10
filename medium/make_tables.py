@@ -2,7 +2,7 @@
 
     python medium/make_tables.py     # writes medium/figures/table1_anomaly.png and table2_variants.png
 
-The values are copied from the tables of medium/draft_v2.md (40 new environments, cost divided by
+The values are copied from the tables of medium/draft_v3.md (40 new environments, cost divided by
 the clairvoyant CVT, episode mean); keep both in step when either changes.
 """
 from __future__ import annotations
@@ -57,20 +57,22 @@ def draw(path: Path, title: str, rows: list[tuple[str, str, list[str]]], bold_ro
 def main() -> None:
     draw(OUT / "table1_anomaly.png",
          "LPAC as released: best at 256 m, then the cost rises sharply",
-         [("LPAC, 40 new environments", C["published"], ["1.96", "1.70", "2.87", "n/a", "6.15"]),
+         [("LPAC, 40 new environments", C["published"], ["1.96", "1.70", "2.87", "–", "6.15"]),
           ("LPAC, 11 released environments", C["published"], ["1.98", "1.69", "2.77", "4.52", "5.22"]),
           ("Centralized CVT, 40 new environments", C["cvt"], ["2.33", "2.33", "2.33", "2.33", "2.33"])],
          bold_cells=((0, 1), (0, 4), (1, 1), (1, 4)),
-         note="Coverage cost divided by the clairvoyant CVT's, averaged over a 600-step episode. Lower is better.")
+         note="Coverage cost divided by the clairvoyant CVT's, averaged over a 600-step episode. Lower is better. "
+              "– : 768 m was not run on the 40 new environments.")
     draw(OUT / "table2_variants.png",
          "Fixes and variants across communication ranges (40 new environments)",
-         [("LPAC as released", C["published"], ["1.96", "1.70", "2.87", "n/a", "6.15"]),
+         [("LPAC as released", C["published"], ["1.96", "1.70", "2.87", "–", "6.15"]),
           ("Same weights, fixed 256 m map (Fix 1)", C["fixed"], ["1.89", "1.70", "1.71", "1.73", "1.77"]),
           ("LPAC retrained at 256 m (3 seeds)", C["lpac256"], ["2.38", "1.87", "1.79", "2.02", "2.37"]),
           ("V4, trained at 128 m (3 seeds)", C["v4_128"], ["2.05", "1.87", "1.90", "1.90", "1.90"]),
           ("V4, trained on mixed ranges (6 seeds)", C["v4"], ["2.13", "1.87", "1.80", "1.81", "1.81"])],
-         bold_rows=(4,),
-         note="Coverage cost divided by the clairvoyant CVT's, mean over training seeds. Lower is better.")
+         bold_cells=((0, 1), (1, 0), (1, 1), (1, 2), (1, 3), (1, 4)),  # best of each column (tie at 256 m)
+         note="Coverage cost divided by the clairvoyant CVT's, mean over training seeds. Lower is better; "
+              "bold: best of each column. – : not run.")
 
 
 if __name__ == "__main__":

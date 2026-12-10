@@ -58,7 +58,10 @@ clairvoyant controller that knows the whole field, averaged over the episode: lo
 """
 
 INSTALL = """
-# The simulator ships as a manylinux wheel (Python 3.10-3.13); torch and torchvision are preinstalled on Colab.
+# Install the three dependencies that Colab does not ship: the CoverageControl simulator (the authors'
+# C++ library with Python bindings, a manylinux wheel for Python 3.10-3.13), PyTorch Geometric and
+# torchvision. torch itself is preinstalled on Colab. Each package is installed only if it is missing,
+# so re-running this cell is instantaneous.
 import importlib.util, subprocess, sys
 for module, spec in [("coverage_control", "coverage_control==1.3.1"), ("torch_geometric", "torch_geometric"),
                      ("torchvision", "torchvision")]:
@@ -69,6 +72,8 @@ print("torch", torch.__version__, "| PyG", torch_geometric.__version__, "| cover
 """
 
 SETTINGS = """
+# Settings of the whole notebook: how many environments to evaluate, where the outputs go, and where
+# our trained V4 checkpoint is downloaded from. Change QUICK here, before running anything else.
 import os
 from pathlib import Path
 QUICK = True                     # False: the 11 released environments (several hours)
@@ -80,11 +85,14 @@ V4_URL = ("https://raw.githubusercontent.com/loicpoisson/lpac-range-transfer/mod
 ROOT = Path(os.environ.get("LPAC_NB_ROOT", "/content"))
 OUT = ROOT / "lpac_range"
 OUT.mkdir(parents=True, exist_ok=True)
+# One thread per process: we parallelize over environments instead (see run_parallel below).
 os.environ.update(OMP_NUM_THREADS="1", OMP_THREAD_LIMIT="1", OMP_WAIT_POLICY="PASSIVE")
 """
 
 DOWNLOAD = """
-# Published checkpoint, the 11 evaluation environments and the authors' parameters (release v1.3.1, ~300 MB).
+# Download the authors' release archive (CoverageControl v1.3.1, about 13 MB): the published LPAC
+# checkpoint (trained at 128 m), the 11 evaluation environments (importance field + start positions)
+# and the parameter files (simulator, training). Skipped if it is already on disk.
 import tarfile, urllib.request
 DATA_ROOT = ROOT / "lpac_data"
 DATA_DIR = DATA_ROOT / "lpac"
@@ -108,9 +116,58 @@ repository. Everything graph-related goes through PyTorch Geometric: the library
 graph over the robots, the GNN is five `TAGConv` layers (K = 3), and our variants are
 `MessagePassing` layers. `neighbourhood.py` rebuilds the neighbour map and the graph so that
 either can be changed at inference; `factorial.py` runs those interventions.
+
+Each module is written by one `%%writefile` cell, preceded by a short note on what it contains
+and where the notebook uses it. Running these cells only writes files: nothing is computed yet.
+The experiments start at part 1 and call the modules as command-line scripts
+(`python -m lpac_study.sweep ...`), one process per environment.
 """
 
+MODULE_NOTES = {
+    "__init__": "**`__init__.py`**: marks `lpac_study` as a Python package, with a one-paragraph summary of the study.",
+    "paths": "**`paths.py`**: finds the files of the release archive (checkpoint, environments, parameter files) "
+             "from `$LPAC_DATA_DIR`, so that no path is hard-coded. Used by every other module.",
+    "simulation": "**`simulation.py`**: thin wrappers around the CoverageControl simulator: builds the parameters "
+                  "for a given communication range and team size, loads a saved environment, and computes the "
+                  "normalized coverage cost (cost of a controller divided by that of the clairvoyant CVT, the "
+                  "metric reported everywhere in the post).",
+    "graph_stats": "**`graph_stats.py`**: statistics of the communication graph actually fed to the GNN (mean degree, "
+                   "fraction of isolated robots), computed with `torch_geometric.utils.degree`. These give the "
+                   "1.4 / 4.5 / 25 neighbours per robot quoted in the post.",
+    "effective_rank": "**`effective_rank.py`**: the effective rank of the matrix of node representations after each "
+                      "GNN layer. This is the over-smoothing measure of the post: it falls towards 1 if all robots "
+                      "end up with the same feature vector, which does not happen here.",
+    "neighbourhood": "**`neighbourhood.py`**: rebuilds, from raw robot positions, the two ways the neighbourhood "
+                     "enters LPAC: the radius graph given to the `TAGConv` layers (`edge_index`) and the 32 x 32 "
+                     "neighbour-map image given to the CNN. Rebuilding them is what lets the factorial change one "
+                     "without the other; `checks.py` verifies that the rebuilt inputs equal the library's.",
+    "variants": "**`variants.py`**: every model architecture of the study, as subclasses of the library's LPAC model. "
+                "The one used in parts 4 and 5 is **V4** (`LPACBoundedGeometry`): no neighbour-map channels, and a "
+                "PointNet-style `MessagePassing` layer (`BoundedGeometryConv`, max aggregation) reading the bounded "
+                "edge features [(p_j - p_i)/d, tanh(d/256 m)] before the five `TAGConv` layers. "
+                "`build_model(name, config)` returns any variant by name. The other variants (V1-V6, V0R, the GATv2 "
+                "models) are the ablations described on the project site; they are not run in this notebook.",
+    "lpac_policy": "**`lpac_policy.py`**: the published LPAC controller as a policy we can instrument: it keeps the "
+                   "PyG `Data` object fed to the network and records the output of each of the five `TAGConv` "
+                   "layers with forward hooks (for the effective rank).",
+    "episode": "**`episode.py`**: runs one controller (LPAC or a CVT baseline) for one 600-step episode in one "
+               "environment, and records the cost along the way and the graph statistics.",
+    "sweep": "**`sweep.py`**: the range sweep of part 1 (and of part 4 with `--variant V4`): every (environment, "
+             "range, controller) episode, written to a resumable `results.csv`. Command-line entry point.",
+    "factorial": "**`factorial.py`**: the inference-time factorial of parts 2 and 3. Same weights, same simulator; "
+                 "only the graph (G0 every robot in range, G1 the 4 nearest) or the neighbour map (C0 as published, "
+                 "C3 fixed 256 m scale, C4 empty) given to the model is changed. Command-line entry point.",
+    "merge": "**`merge.py`**: merges the per-environment CSV files written by the parallel processes into one "
+             "table and prints its summary.",
+    "checks": "**`checks.py`**: sanity checks run just after the package is written: for a few steps of a real "
+              "episode, the graph and the neighbour map rebuilt by `neighbourhood.py` must equal the library's "
+              "own, bit for bit. If this fails, the factorial would not be measuring what it claims.",
+}
+
 HELPERS = """
+# Helpers used by every experiment below. Each episode is a separate Python process running one
+# lpac_study script on one environment; run_parallel keeps WORKERS of them busy at a time, writes each
+# process's output to a log file in OUT, and stops with the end of the log if one fails.
 import subprocess, sys, time
 import pandas as pd
 
@@ -133,13 +190,15 @@ def run_parallel(make_cmd, envs, label):
                 print(f"{label}: environment {env} done ({time.time() - t0:.0f} s)")
 
 def env_args(env):
+    \"\"\"Command-line arguments selecting environment ``env`` (and the episode length) for a script.\"\"\"
     return ["--num-envs", str(NUM_ENVS), "--env-start", str(env), "--env-end", str(env + 1), "--num-steps", str(NUM_STEPS)]
 
 def merge(parts, out_dir, kind="sweep"):
+    \"\"\"Merge the per-environment result folders ``parts`` into one results file in ``out_dir``.\"\"\"
     subprocess.run([sys.executable, "-m", "lpac_study.merge", "--kind", kind, "--parts", *map(str, parts),
                     "--out-dir", str(out_dir)], check=True, capture_output=True)
 
-ENVS = list(range(NUM_ENVS))
+ENVS = list(range(NUM_ENVS))  # indices of the environments evaluated (2 in quick mode, 11 otherwise)
 """
 
 CHECK = """
@@ -156,12 +215,16 @@ the costs are 1.70, 2.87 and 6.15.
 """
 
 PART1 = """
+# Range sweep of the published checkpoint: one episode per (environment, range) for LPAC, plus the
+# clairvoyant CVT that every cost is divided by. The rank and constant-degree measurements of the
+# full study are switched off to save time.
 SWEEP = OUT / "sweep"
 run_parallel(lambda env: [sys.executable, "-m", "lpac_study.sweep", "--out-dir", str(SWEEP / f"env_{env}"),
                           "--ranges", "256", "512", "1024", "--controllers", "lpac", "ClairvoyantCVT",
                           "--no-constant-degree", "--no-rank", *env_args(env)], ENVS, "sweep")
 merge([SWEEP / f"env_{e}" for e in ENVS], SWEEP)
 sweep = pd.read_csv(SWEEP / "results.csv")
+# Table: one row per environment, one column per range, value = cost / clairvoyant (lower is better).
 published = sweep[sweep.controller == "lpac"].pivot_table(index="env", columns="comm_range", values="ratio_mean")
 published.loc["mean"] = published.mean()
 published.round(2)
@@ -177,8 +240,12 @@ drawn at the scale of the range; **C3** drawn at a fixed 256 m scale, robots bey
 """
 
 PART2 = """
+# The factorial: same weights, same environments, only one input of the model changed per cell.
+# Cell codes: G0/G1 = graph (all robots in range / 4 nearest), C0/C3/C4 = neighbour map (as published /
+# fixed 256 m scale / empty). G0C0, the published setting, is not rerun: it is the sweep of part 1.
 FACT = OUT / "factorial"
 def factorial(tag, ranges, cells):
+    \"\"\"Run the factorial cells ``cells`` at the ranges ``ranges`` on every environment, in parallel.\"\"\"
     run_parallel(lambda env: [sys.executable, "-m", "lpac_study.factorial", "--baseline", str(SWEEP / "results.csv"),
                               "--out-dir", str(FACT / f"{tag}_env_{env}"), "--ranges", *ranges, "--k", "4",
                               "--cells", *cells, *env_args(env)], ENVS, f"factorial_{tag}")
@@ -186,9 +253,9 @@ factorial("r1024", ["1024"], ["G1C0", "G0C3", "G0C4"])   # the factorial proper
 factorial("r512", ["512"], ["G0C3"])                      # the fix at 512 m, for part 3
 merge([FACT / f"{t}_env_{e}" for t in ("r1024", "r512") for e in ENVS], FACT, kind="factorial")
 fact = pd.read_csv(FACT / "results_2x2.csv")
-fact = fact[fact.repeat == 0]
+fact = fact[fact.repeat == 0]  # repeat 0 = the deterministic run (no position noise)
 asis = sweep[sweep.controller == "lpac"].assign(cell="G0C0")[["env", "comm_range", "cell", "ratio_mean"]]
-cells = pd.concat([asis, fact[["env", "comm_range", "cell", "ratio_mean"]]])
+cells = pd.concat([asis, fact[["env", "comm_range", "cell", "ratio_mean"]]])  # every cell, every environment
 NAMES = {"G0C0": "as published", "G1C0": "graph capped to 4 nearest", "G0C4": "empty map",
          "G0C3": "map at fixed 256 m scale"}
 table_1024 = (cells[cells.comm_range == 1024].groupby("cell").ratio_mean.mean()
@@ -204,10 +271,13 @@ model back to its own 256 m optimum at every range (at 256 m the fixed map *is* 
 """
 
 PART3 = """
+# Figure of the post's main result, from the runs of parts 1 and 2 (nothing new is simulated here).
+# Left: cost against range, published model as is vs. the same weights with the fixed 256 m map.
+# Right: the factorial at 1024 m, one bar per intervention.
 import matplotlib.pyplot as plt
-mean_asis = published.loc["mean"]
+mean_asis = published.loc["mean"]  # mean over environments of the as-published costs
 fixed = cells[cells.cell == "G0C3"].groupby("comm_range").ratio_mean.mean()
-fixed.loc[256] = mean_asis[256]
+fixed.loc[256] = mean_asis[256]  # at 256 m the fixed-scale map is the published map
 fixed = fixed.sort_index()
 fig, axes = plt.subplots(1, 2, figsize=(11, 4))
 ax = axes[0]
@@ -216,7 +286,7 @@ ax.plot(fixed.index, fixed.values, "o-", color="#0072B2", lw=2, label="same weig
 ax.set_xscale("log", base=2); ax.set_xticks([256, 512, 1024]); ax.set_xticklabels(["256", "512", "1024"])
 ax.set_xlabel("communication range (m)"); ax.set_ylabel("cost / clairvoyant (lower is better)")
 ax.set_title("More communication, worse coverage, and the fix"); ax.legend(); ax.grid(alpha=0.3)
-ax = axes[1]
+ax = axes[1]  # right panel: factorial at 1024 m
 COLOURS = {"as published": "#D55E00", "graph capped to 4 nearest": "#E69F00", "empty map": "#999999",
            "map at fixed 256 m scale": "#0072B2"}
 ax.barh(table_1024.index, table_1024.values, color=[COLOURS[n] for n in table_1024.index])
@@ -232,14 +302,16 @@ V4 removes the two neighbour-map channels and adds one PointNet-style `MessagePa
 front of the unchanged `TAGConv` stack. On every edge j → i at distance d it reads the unit
 direction (p_j − p_i) / d and tanh(d / 256 m), three numbers in [−1, 1] whatever the range, and
 aggregates with a max (`lpac_study/variants.py`, class `BoundedGeometryConv`). Trained on mixed
-ranges, it is the only model of the study whose cost keeps falling beyond 256 m. The checkpoint
-is seed 0 of that recipe; the clairvoyant rows of part 1 are reused.
+ranges, it is the only model of the study that stays within 0.2 of the best 256 m cost and still
+improves beyond it. The checkpoint is seed 0 of that recipe; the clairvoyant rows of part 1 are
+reused.
 """
 
 PART4 = """
 if not V4_URL:
     print("V4_URL is empty: part 4 skipped.")
 else:
+    # Same sweep as part 1, with our trained V4 checkpoint in place of the published one.
     import urllib.request
     V4 = OUT / "v4"
     ckpt = OUT / "v4_state_dict.pt"
@@ -254,6 +326,7 @@ else:
                               "--no-constant-degree", "--no-rank", "--model", str(ckpt), "--variant", "V4",
                               *env_args(env)], ENVS, "v4")
     merge([V4 / f"env_{e}" for e in ENVS], V4)
+    # Side by side: published model, the inference-time fix of part 3, and V4 (mean over environments).
     v4 = pd.read_csv(V4 / "results.csv")
     v4 = v4[v4.controller == "lpac"].groupby("comm_range").ratio_mean.mean()
     display(pd.DataFrame({"LPAC as published": mean_asis, "fixed 256 m map": fixed, "V4 (mixed ranges)": v4}).round(2))
@@ -282,11 +355,11 @@ long range.
    robot teams into one disconnected graph.
 4. **Evaluation.** The trained weights go through the same evaluation script as parts 1 and 4.
 
-**Full recipe used for the post.** 100,000 samples generated at 128 m with the authors'
-`data_generation.py` (CoverageControl v1.3.1), redrawn at 128/256/512/1024 m by
-`training/redraw_ranges.py` (here each episode simply runs at its own range), then 25 epochs of
-`training/train_launch.py --variant V4` with batch size 100, about 2.5 hours on one L40S GPU.
-Both scripts are in the project repository.
+**Full recipe used for the post.** 100,000 samples generated with the authors'
+`data_generation.py` (CoverageControl v1.3.1), 25,000 at each of 128, 256, 512 and 1024 m, merged
+by `training/merge_datasets.py`, then 25 epochs of `training/train_launch.py --variant V4` with
+batch size 100, about 2.5 to 3 hours on one L40S GPU per seed. The exact commands are in the next
+section.
 """
 
 PART5_DATA = """
@@ -427,6 +500,61 @@ columns["V4, this small run"] = lpac_costs(SMALL / "env_0" / "results.csv")
 display(pd.DataFrame(columns).loc[[256.0, 1024.0]].round(2))
 """
 
+FULL_SCALE_MD = """
+## Reproducing the post's numbers at full scale
+
+The parts above reproduce the main experiments of the post (anomaly, factorial, fix, V4) on 2
+environments, with the trained checkpoints downloaded; the heterogeneous-team extension is the one
+experiment left to the repository (last command below). The numbers of the post come from the same code at a larger scale, which
+does not fit in a free Colab session. Everything below runs from a clone of the project repository
+on a Linux machine (we used Stanford's FarmShare cluster), with `LPAC_DATA_DIR` pointing to the
+extracted release folder.
+
+**Evaluation on the 11 released environments.** Set `QUICK = False` at the top of this notebook
+(several hours on Colab), or run one process per environment:
+
+```bash
+git clone https://github.com/loicpoisson/lpac-communication-range && cd lpac-communication-range
+python -m lpac_study.sweep --out-dir results/raw                     # range sweep, published model
+python -m lpac_study.merge --parts results/raw --out-dir results
+python -m lpac_study.factorial --baseline results/results.csv --out-dir results_2x2 \\
+    --ranges 1024 --cells G1C0 G0C3 G0C4 --k 4                       # factorial of part 2
+```
+
+**The 40 new environments** used for the tables of the post are saved in the repository
+(`environments/new40/`, one `.env` importance field and one `.pos` start file each, generated by
+`lpac_study.make_environments`). Make a folder holding them as `envs/` next to links to the
+release's `models/` and `params/`, point `--data-dir` (or `LPAC_DATA_DIR`) to it, and pass
+`--num-envs 40` to the commands above.
+
+**Training V4 on mixed ranges** (one GPU, about 3 hours per seed; the post reports 6 seeds):
+
+```bash
+# 1. imitation data with the authors' generator, 25,000 samples at each range
+#    (CommunicationRange = 128, 256, 512, 1024 in the data parameters; see training/farmshare_generate.sbatch)
+python data_generation.py data_params.toml --append-dir part_<i> --split False
+# 2. merge the parts into one train/val/test dataset, with the actions re-normalized
+python training/merge_datasets.py --parts part_* --out mixed
+# 3. train (25 epochs, batch size 100, the authors' learning rate and weight decay), one run per seed
+python training/train_launch.py learning_params.toml 1024 --variant V4 --seed 0
+# 4. evaluate the best-validation checkpoint like part 4
+python -m lpac_study.sweep --model model_best_state_dict.pt --variant V4 --no-constant-degree \\
+    --controllers lpac ClairvoyantCVT --out-dir results_v4
+```
+
+**Heterogeneous teams** (Figure 6 of the post: a fraction of the robots hears to 1024 m, the
+others to 128 m, under the reception or the transmission link rule):
+
+```bash
+python -m lpac_study.heterogeneous --baseline results/results.csv --out-dir results_hetero \\
+    --fractions 0 0.25 0.5 0.75 1 --draws 0 1 2 3 --semantics reception transmission \\
+    --model model_best_state_dict.pt --model-tag V4mixed --variant V4
+```
+
+All measured results, per environment and per seed, are in the repository's `results_*` folders,
+and `docs/journal.md` records every run.
+"""
+
 OUTRO = f"""
 ## What next
 
@@ -474,9 +602,11 @@ else:
 
 
 def package_cells() -> list[dict]:
-    cells = [code("import os\nos.makedirs('lpac_study', exist_ok=True)")]
+    cells = [code("# Create the folder of the package; the next cells write one module each into it.\n"
+                  "import os\nos.makedirs('lpac_study', exist_ok=True)")]
     for name in MODULES:
         source = (PACKAGE / f"{name}.py").read_text(encoding="utf8")
+        cells.append(md(MODULE_NOTES[name]))  # what the module does, for the reader of the notebook
         cells.append(code(f"%%writefile lpac_study/{name}.py\n{source}"))
     return cells
 
@@ -485,7 +615,7 @@ def build() -> dict:
     cells = [md(INTRO), code(INSTALL), code(SETTINGS), code(DOWNLOAD), md(PACKAGE_MD), *package_cells(),
              code(HELPERS), code(CHECK), md(PART1_MD), code(PART1), md(PART2_MD), code(PART2), md(PART3_MD),
              code(PART3), md(PART4_MD), code(PART4), md(PART5_MD), code(PART5_DATA), code(PART5_TRAIN),
-             code(PART5_EVAL), md(OUTRO), code(ZIP)]
+             code(PART5_EVAL), md(FULL_SCALE_MD), md(OUTRO), code(ZIP)]
     return {"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
                                          "language_info": {"name": "python"}, "colab": {"provenance": []}},
             "nbformat": 4, "nbformat_minor": 5}

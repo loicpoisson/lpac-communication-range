@@ -171,8 +171,8 @@ def fig_hetero():
     fig, ax = plt.subplots(figsize=(7.2, 4.3))
     spec = [("V4mixed", None, "transmission", "V4 mixed, transmission rule", C["v4"], "-"),
             ("V4mixed", None, "reception", "V4 mixed, reception rule", C["v4"], "--"),
-            ("published", "asis", "reception", "LPAC as published, reception rule", C["published"], "--"),
-            ("published", "asis", "transmission", "LPAC as published, transmission rule", C["published"], "-")]
+            ("published", "asis", "transmission", "LPAC as published, transmission rule", C["published"], "-"),
+            ("published", "asis", "reception", "LPAC as published, reception rule", C["published"], "--")]
     for model, mp, sem, label, col, ls in spec:
         s = d[(d.model == model) & (d.semantics == sem)]
         if mp:
